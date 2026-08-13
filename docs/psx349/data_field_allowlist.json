@@ -1,0 +1,38 @@
+{
+  "schema_version": "psx.telemetry.v1",
+  "recursive_keys": {
+    "$": [
+      "schema_version",
+      "sample_index",
+      "timestamp_utc",
+      "monotonic_elapsed_ms",
+      "cpu",
+      "gpu",
+      "thermal",
+      "power_w",
+      "battery",
+      "unavailable"
+    ],
+    "$.cpu": [
+      "e_cluster_freq_mhz",
+      "e_cluster_active_pct",
+      "p_cluster_freq_mhz",
+      "p_cluster_active_pct",
+      "s_cluster_freq_mhz",
+      "s_cluster_active_pct"
+    ],
+    "$.gpu": ["freq_mhz", "active_pct"],
+    "$.thermal": ["state", "cpu_temp_c", "gpu_temp_c", "soc_temp_c"],
+    "$.power_w": ["cpu", "gpu", "system", "total"],
+    "$.battery": ["present", "percent", "source"],
+    "$.unavailable[]": ["field", "reason"]
+  },
+  "stable_unavailable_reasons": [
+    "NOT_SUPPORTED",
+    "SOURCE_UNAVAILABLE",
+    "READ_FAILED",
+    "NO_DATA",
+    "NOT_PRESENT",
+    "DEPENDENCY_UNAVAILABLE"
+  ]
+}
