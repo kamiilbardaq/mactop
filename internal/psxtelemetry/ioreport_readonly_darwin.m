@@ -15,7 +15,6 @@
 #include <string.h>
 
 #include "native_readonly_darwin.h"
-#include "smc_readonly_darwin.h"
 
 typedef struct IOReportSubscriptionRef *IOReportSubscriptionRef;
 
@@ -49,14 +48,6 @@ static CFDictionaryRef g_first_sample = NULL;
 static uint64_t g_first_tick = 0;
 static int g_window_status = PSX_SOURCE_UNAVAILABLE;
 static mach_timebase_info_data_t g_timebase = {0, 0};
-
-static io_connect_t g_smc_connection = IO_OBJECT_NULL;
-static char g_cpu_temp_keys[64][5];
-static int g_cpu_temp_key_count = 0;
-static char g_gpu_temp_keys[64][5];
-static int g_gpu_temp_key_count = 0;
-static char g_soc_temp_keys[32][5];
-static int g_soc_temp_key_count = 0;
 
 static uint32_t g_e_frequencies[64];
 static int g_e_frequency_count = 0;
@@ -275,74 +266,7 @@ static void load_frequency_tables(void) {
   IOObjectRelease(iterator);
 }
 
-static int has_prefix(const char key[5], const char *prefix) {
-  return strncmp(key, prefix, strlen(prefix)) == 0;
-}
-
-static void remember_key(char keys[][5], int *count, int maximum,
-                         const char key[5]) {
-  if (*count >= maximum) {
-    return;
-  }
-  memcpy(keys[*count], key, 5);
-  (*count)++;
-}
-
-static void discover_temperature_keys(void) {
-  if (g_smc_connection == IO_OBJECT_NULL) {
-    return;
-  }
-  int count = 0;
-  if (psx_smc_key_count(g_smc_connection, &count) != 0 || count <= 0) {
-    return;
-  }
-  for (int index = 0; index < count; index++) {
-    char key[5] = {0};
-    if (psx_smc_key_at(g_smc_connection, index, key) != 0 || key[0] != 'T') {
-      continue;
-    }
-
-    int is_cpu = has_prefix(key, "TCM") || has_prefix(key, "TCD") ||
-                 key[1] == 'p' || key[1] == 'e' || key[1] == 'f' ||
-                 key[1] == 'C' || key[1] == 'c';
-    int is_gpu = has_prefix(key, "TRD") || key[1] == 'g' || key[1] == 'R';
-    int is_soc = has_prefix(key, "TPD") || has_prefix(key, "TPM") ||
-                 has_prefix(key, "TPS");
-    if ((!is_cpu && !is_gpu && !is_soc) ||
-        !psx_smc_is_float_key(g_smc_connection, key)) {
-      continue;
-    }
-    if (is_cpu) {
-      remember_key(g_cpu_temp_keys, &g_cpu_temp_key_count, 64, key);
-    }
-    if (is_gpu) {
-      remember_key(g_gpu_temp_keys, &g_gpu_temp_key_count, 64, key);
-    }
-    if (is_soc) {
-      remember_key(g_soc_temp_keys, &g_soc_temp_key_count, 32, key);
-    }
-  }
-}
-
-static int average_temperature(char keys[][5], int count, double *average) {
-  double sum = 0;
-  int valid = 0;
-  for (int index = 0; index < count; index++) {
-    double value = 0;
-    if (psx_smc_float(g_smc_connection, keys[index], &value) == 0 &&
-        value > 10.0 && value < 150.0) {
-      sum += value;
-      valid++;
-    }
-  }
-  if (valid == 0) {
-    return 0;
-  }
-  *average = sum / (double)valid;
-  return 1;
-}
-
-static void fill_public_sources(psx_native_result_t *result) {
+static void fill_public_thermal_state(psx_native_result_t *result) {
   int state = 0;
   if (psx_public_thermal_state(&state) == 0) {
     result->thermal_status = PSX_SOURCE_OK;
@@ -351,7 +275,9 @@ static void fill_public_sources(psx_native_result_t *result) {
   } else {
     result->thermal_status = PSX_SOURCE_READ_FAILED;
   }
+}
 
+static void fill_public_battery(psx_native_result_t *result) {
   int present = 0;
   int percent_valid = 0;
   int percent = 0;
@@ -368,27 +294,6 @@ static void fill_public_sources(psx_native_result_t *result) {
     result->battery_source = source;
   } else {
     result->battery_status = PSX_SOURCE_READ_FAILED;
-  }
-}
-
-static void fill_smc_sources(psx_native_result_t *result) {
-  if (g_smc_connection == IO_OBJECT_NULL) {
-    result->smc_status = PSX_SOURCE_UNAVAILABLE;
-    return;
-  }
-  result->smc_status = PSX_SOURCE_OK;
-  result->cpu_temp_valid = average_temperature(
-      g_cpu_temp_keys, g_cpu_temp_key_count, &result->cpu_temp_c);
-  result->gpu_temp_valid = average_temperature(
-      g_gpu_temp_keys, g_gpu_temp_key_count, &result->gpu_temp_c);
-  result->soc_temp_valid = average_temperature(
-      g_soc_temp_keys, g_soc_temp_key_count, &result->soc_temp_c);
-
-  double total = 0;
-  if (psx_smc_float(g_smc_connection, "PSTR", &total) == 0 && total > 0.0 &&
-      total < 1000.0) {
-    result->total_power_valid = 1;
-    result->total_power_w = total;
   }
 }
 
@@ -654,14 +559,12 @@ int psx_native_open(void) {
     if (g_window_status == PSX_SOURCE_OK) {
       load_frequency_tables();
     }
-    g_smc_connection = psx_smc_open();
-    discover_temperature_keys();
   }
   return 0;
 }
 
-int psx_native_begin(void) {
-  psx_native_abort();
+int psx_native_begin_frequency_activity_power(void) {
+  psx_native_abort_frequency_activity_power();
   if (g_subscription == NULL || g_channels == NULL) {
     g_window_status = PSX_SOURCE_UNAVAILABLE;
     return 0;
@@ -676,20 +579,14 @@ int psx_native_begin(void) {
   return 0;
 }
 
-int psx_native_finish(psx_native_result_t *result) {
+int psx_native_finish_frequency_activity_power(psx_native_result_t *result) {
   if (result == NULL) {
     return -1;
   }
   memset(result, 0, sizeof(*result));
   result->ioreport_status = g_window_status;
-  result->smc_status = PSX_SOURCE_UNAVAILABLE;
-  result->thermal_status = PSX_SOURCE_UNAVAILABLE;
-  result->battery_status = PSX_SOURCE_UNAVAILABLE;
 
   @autoreleasepool {
-    fill_public_sources(result);
-    fill_smc_sources(result);
-
     if (g_first_sample == NULL || g_window_status != PSX_SOURCE_OK) {
       return 0;
     }
@@ -697,7 +594,7 @@ int psx_native_finish(psx_native_result_t *result) {
         IOReportCreateSamples(g_subscription, g_channels, NULL);
     uint64_t second_tick = mach_absolute_time();
     if (second == NULL) {
-      psx_native_abort();
+      psx_native_abort_frequency_activity_power();
       result->ioreport_status = PSX_SOURCE_READ_FAILED;
       return 0;
     }
@@ -722,7 +619,31 @@ int psx_native_finish(psx_native_result_t *result) {
   return 0;
 }
 
-void psx_native_abort(void) {
+int psx_native_read_thermal_state(psx_native_result_t *result) {
+  if (result == NULL) {
+    return -1;
+  }
+  memset(result, 0, sizeof(*result));
+  result->thermal_status = PSX_SOURCE_UNAVAILABLE;
+  @autoreleasepool {
+    fill_public_thermal_state(result);
+  }
+  return 0;
+}
+
+int psx_native_read_battery(psx_native_result_t *result) {
+  if (result == NULL) {
+    return -1;
+  }
+  memset(result, 0, sizeof(*result));
+  result->battery_status = PSX_SOURCE_UNAVAILABLE;
+  @autoreleasepool {
+    fill_public_battery(result);
+  }
+  return 0;
+}
+
+void psx_native_abort_frequency_activity_power(void) {
   if (g_first_sample != NULL) {
     CFRelease(g_first_sample);
     g_first_sample = NULL;
@@ -731,7 +652,7 @@ void psx_native_abort(void) {
 }
 
 void psx_native_close(void) {
-  psx_native_abort();
+  psx_native_abort_frequency_activity_power();
   if (g_subscription != NULL) {
     CFRelease(g_subscription);
     g_subscription = NULL;
@@ -740,11 +661,4 @@ void psx_native_close(void) {
     CFRelease(g_channels);
     g_channels = NULL;
   }
-  if (g_smc_connection != IO_OBJECT_NULL) {
-    psx_smc_close(g_smc_connection);
-    g_smc_connection = IO_OBJECT_NULL;
-  }
-  g_cpu_temp_key_count = 0;
-  g_gpu_temp_key_count = 0;
-  g_soc_temp_key_count = 0;
 }

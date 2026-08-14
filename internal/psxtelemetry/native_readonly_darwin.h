@@ -14,7 +14,6 @@ enum {
 
 typedef struct {
   int ioreport_status;
-  int smc_status;
   int thermal_status;
   int battery_status;
 
@@ -40,15 +39,6 @@ typedef struct {
   double cpu_power_w;
   int gpu_power_valid;
   double gpu_power_w;
-  int total_power_valid;
-  double total_power_w;
-
-  int cpu_temp_valid;
-  double cpu_temp_c;
-  int gpu_temp_valid;
-  double gpu_temp_c;
-  int soc_temp_valid;
-  double soc_temp_c;
 
   int thermal_state_valid;
   int thermal_state;
@@ -62,9 +52,11 @@ typedef struct {
 } psx_native_result_t;
 
 int psx_native_open(void);
-int psx_native_begin(void);
-int psx_native_finish(psx_native_result_t *result);
-void psx_native_abort(void);
+int psx_native_begin_frequency_activity_power(void);
+int psx_native_finish_frequency_activity_power(psx_native_result_t *result);
+int psx_native_read_thermal_state(psx_native_result_t *result);
+int psx_native_read_battery(psx_native_result_t *result);
+void psx_native_abort_frequency_activity_power(void);
 void psx_native_close(void);
 
 int psx_public_thermal_state(int *state);

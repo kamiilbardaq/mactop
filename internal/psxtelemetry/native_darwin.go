@@ -29,36 +29,83 @@ func NewNativeSession() (NativeSession, error) {
 	return &nativeSession{}, nil
 }
 
-func (session *nativeSession) Begin() error {
+func (session *nativeSession) BeginFrequencyActivityPower() error {
 	session.mutex.Lock()
 	defer session.mutex.Unlock()
 	if session.closed {
 		return errors.New("native session closed")
 	}
-	if C.psx_native_begin() != 0 {
+	if C.psx_native_begin_frequency_activity_power() != 0 {
 		return errors.New("native sample start failed")
 	}
 	return nil
 }
 
-func (session *nativeSession) Finish() (RawMetrics, error) {
+func (session *nativeSession) FinishFrequencyActivityPower() (FrequencyActivityMetrics, PowerMetrics, error) {
 	session.mutex.Lock()
 	defer session.mutex.Unlock()
 	if session.closed {
-		return RawMetrics{}, errors.New("native session closed")
+		return FrequencyActivityMetrics{}, PowerMetrics{}, errors.New("native session closed")
 	}
 	var result C.psx_native_result_t
-	if C.psx_native_finish(&result) != 0 {
-		return RawMetrics{}, errors.New("native sample finish failed")
+	if C.psx_native_finish_frequency_activity_power(&result) != 0 {
+		return FrequencyActivityMetrics{}, PowerMetrics{}, errors.New("native sample finish failed")
 	}
-	return rawMetricsFromNative(result), nil
+	return frequencyActivityFromNative(result), powerFromNative(result), nil
 }
 
-func (session *nativeSession) Abort() {
+func (session *nativeSession) ReadThermalState() (StringReading, error) {
+	session.mutex.Lock()
+	defer session.mutex.Unlock()
+	if session.closed {
+		return StringReading{}, errors.New("native session closed")
+	}
+	var result C.psx_native_result_t
+	if C.psx_native_read_thermal_state(&result) != 0 {
+		return StringReading{}, errors.New("native thermal read failed")
+	}
+	reason := reasonFromNativeStatus(result.thermal_status)
+	return thermalStateReading(result.thermal_state_valid, result.thermal_state, reason), nil
+}
+
+func (session *nativeSession) ReadAggregateTemperatures() (AggregateTemperatureMetrics, error) {
+	session.mutex.Lock()
+	defer session.mutex.Unlock()
+	if session.closed {
+		return AggregateTemperatureMetrics{}, errors.New("native session closed")
+	}
+	// No public aggregate-temperature source is available in the frozen R1.1
+	// policy. Returning NOT_SUPPORTED is safer than broad native-key enumeration.
+	return unavailableAggregateTemperatures(ReasonNotSupported), nil
+}
+
+func (session *nativeSession) ReadBattery() (BatteryMetrics, error) {
+	session.mutex.Lock()
+	defer session.mutex.Unlock()
+	if session.closed {
+		return BatteryMetrics{}, errors.New("native session closed")
+	}
+	var result C.psx_native_result_t
+	if C.psx_native_read_battery(&result) != 0 {
+		return BatteryMetrics{}, errors.New("native battery read failed")
+	}
+	reason := reasonFromNativeStatus(result.battery_status)
+	battery := BatteryMetrics{
+		Present: nativeBool(result.battery_present_valid, result.battery_present, reason),
+		Percent: nativeInt(result.battery_percent_valid, result.battery_percent, reason),
+		Source:  batterySourceReading(result.battery_source_valid, result.battery_source, reason),
+	}
+	if battery.Present.Known && !battery.Present.Value && battery.Percent.Value == nil {
+		battery.Percent.Reason = ReasonNotPresent
+	}
+	return battery, nil
+}
+
+func (session *nativeSession) AbortFrequencyActivityPower() {
 	session.mutex.Lock()
 	defer session.mutex.Unlock()
 	if !session.closed {
-		C.psx_native_abort()
+		C.psx_native_abort_frequency_activity_power()
 	}
 }
 
@@ -72,36 +119,28 @@ func (session *nativeSession) Close() error {
 	return nil
 }
 
-func rawMetricsFromNative(result C.psx_native_result_t) RawMetrics {
+func frequencyActivityFromNative(result C.psx_native_result_t) FrequencyActivityMetrics {
 	ioReason := reasonFromNativeStatus(result.ioreport_status)
-	smcReason := reasonFromNativeStatus(result.smc_status)
-	thermalReason := reasonFromNativeStatus(result.thermal_status)
-	batteryReason := reasonFromNativeStatus(result.battery_status)
-
-	raw := UnavailableMetrics(ReasonReadFailed)
-	raw.EClusterFreqMHz = nativeFloat(result.e_cluster_freq_valid, result.e_cluster_freq_mhz, ioReason)
-	raw.EClusterActivePct = nativeFloat(result.e_cluster_active_valid, result.e_cluster_active_pct, ioReason)
-	raw.PClusterFreqMHz = nativeFloat(result.p_cluster_freq_valid, result.p_cluster_freq_mhz, ioReason)
-	raw.PClusterActivePct = nativeFloat(result.p_cluster_active_valid, result.p_cluster_active_pct, ioReason)
-	raw.SClusterFreqMHz = nativeFloat(result.s_cluster_freq_valid, result.s_cluster_freq_mhz, ioReason)
-	raw.SClusterActivePct = nativeFloat(result.s_cluster_active_valid, result.s_cluster_active_pct, ioReason)
-	raw.GPUFreqMHz = nativeFloat(result.gpu_freq_valid, result.gpu_freq_mhz, ioReason)
-	raw.GPUActivePct = nativeFloat(result.gpu_active_valid, result.gpu_active_pct, ioReason)
-	raw.CPUPowerW = nativeFloat(result.cpu_power_valid, result.cpu_power_w, ioReason)
-	raw.GPUPowerW = nativeFloat(result.gpu_power_valid, result.gpu_power_w, ioReason)
-	raw.SystemPowerW = FloatReading{Reason: ReasonNotSupported}
-	raw.TotalPowerW = nativeFloat(result.total_power_valid, result.total_power_w, smcReason)
-	raw.CPUTempC = nativeFloat(result.cpu_temp_valid, result.cpu_temp_c, smcReason)
-	raw.GPUTempC = nativeFloat(result.gpu_temp_valid, result.gpu_temp_c, smcReason)
-	raw.SoCTempC = nativeFloat(result.soc_temp_valid, result.soc_temp_c, smcReason)
-	raw.ThermalState = thermalStateReading(result.thermal_state_valid, result.thermal_state, thermalReason)
-	raw.BatteryPresent = nativeBool(result.battery_present_valid, result.battery_present, batteryReason)
-	raw.BatteryPercent = nativeInt(result.battery_percent_valid, result.battery_percent, batteryReason)
-	raw.BatterySource = batterySourceReading(result.battery_source_valid, result.battery_source, batteryReason)
-	if raw.BatteryPresent.Known && !raw.BatteryPresent.Value && raw.BatteryPercent.Value == nil {
-		raw.BatteryPercent.Reason = ReasonNotPresent
+	return FrequencyActivityMetrics{
+		EClusterFreqMHz:   nativeFloat(result.e_cluster_freq_valid, result.e_cluster_freq_mhz, ioReason),
+		EClusterActivePct: nativeFloat(result.e_cluster_active_valid, result.e_cluster_active_pct, ioReason),
+		PClusterFreqMHz:   nativeFloat(result.p_cluster_freq_valid, result.p_cluster_freq_mhz, ioReason),
+		PClusterActivePct: nativeFloat(result.p_cluster_active_valid, result.p_cluster_active_pct, ioReason),
+		SClusterFreqMHz:   nativeFloat(result.s_cluster_freq_valid, result.s_cluster_freq_mhz, ioReason),
+		SClusterActivePct: nativeFloat(result.s_cluster_active_valid, result.s_cluster_active_pct, ioReason),
+		GPUFreqMHz:        nativeFloat(result.gpu_freq_valid, result.gpu_freq_mhz, ioReason),
+		GPUActivePct:      nativeFloat(result.gpu_active_valid, result.gpu_active_pct, ioReason),
 	}
-	return raw
+}
+
+func powerFromNative(result C.psx_native_result_t) PowerMetrics {
+	ioReason := reasonFromNativeStatus(result.ioreport_status)
+	return PowerMetrics{
+		CPU:    nativeFloat(result.cpu_power_valid, result.cpu_power_w, ioReason),
+		GPU:    nativeFloat(result.gpu_power_valid, result.gpu_power_w, ioReason),
+		System: FloatReading{Reason: ReasonNotSupported},
+		Total:  FloatReading{Reason: ReasonNotSupported},
+	}
 }
 
 func reasonFromNativeStatus(status C.int) ReasonCode {

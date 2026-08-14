@@ -6,9 +6,14 @@ set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$root"
+go_bin=${PSX349_GO:-$(command -v go || true)}
+[ -n "$go_bin" ] && [ -x "$go_bin" ] || {
+  echo "FAIL: PSX349_GO/go executable not found" >&2
+  exit 1
+}
 
-portable_deps=$(CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go list -deps ./cmd/mactop-psx-telemetry)
-target_deps=$(CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go list -deps ./cmd/mactop-psx-telemetry)
+portable_deps=$(CGO_ENABLED=0 GOOS=linux GOARCH=arm64 "$go_bin" list -deps ./cmd/mactop-psx-telemetry)
+target_deps=$(CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 "$go_bin" list -deps ./cmd/mactop-psx-telemetry)
 deps=$(printf '%s\n%s\n' "$portable_deps" "$target_deps" | sort -u)
 printf '%s\n' "$deps"
 

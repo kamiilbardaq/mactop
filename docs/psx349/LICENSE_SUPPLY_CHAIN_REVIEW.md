@@ -1,21 +1,19 @@
-# PSX-354 R1 license and supply-chain review
+# PSX-355 R1.1 license and supply-chain review
 
-## Upstream provenance
+## Provenance and license
 
-- Upstream project: `metaspartan/mactop`
-- Approved fork: `kamiilbardaq/mactop`
-- Baseline tag: `v2.1.5`
-- Baseline commit and rollback parent: `c9e1f945013be6ba5706d4c62fe6a81e5d33ddcf`
-- Baseline license: MIT, root `LICENSE`, copyright 2024–2026 Carsen Klock
+- Upstream: `metaspartan/mactop`, baseline tag `v2.1.5`, rollback commit `c9e1f945013be6ba5706d4c62fe6a81e5d33ddcf`.
+- Approved fork: `kamiilbardaq/mactop`.
+- Root license: MIT, copyright 2024–2026 Carsen Klock.
+- Adapted IOReport and battery translation units retain Carsen Klock's notice and SPDX MIT identifier. Newly authored Go orchestration, tests, evidence tooling, and public thermal wrapper retain the SLKASS CITY contributor notice and MIT identifier.
+- Removed AppleSMC translation units are not packaged or linked.
 
-## Treatment
+## Dependency closure
 
-- Adapted IOReport, SMC, and battery translation units retain Carsen Klock's copyright and SPDX MIT marker.
-- Newly authored Go orchestration, closed schema, CLI, tests, scripts, and public thermal wrapper carry an MIT SPDX marker and the SLKASS CITY contributor notice.
-- The root MIT `LICENSE` is unchanged. `.goreleaser-psx349.yaml` includes it in the derivative archive.
-- No third-party Go module was added and `go.mod`/`go.sum` are unchanged.
-- The derivative does not copy or compile `internal/app`; it uses a separate command and isolated internal package.
+No module was added and `go.mod`/`go.sum` remain unchanged. The exact target-specific `go list -deps` closure contains only Go 1.25.4 standard-library packages and the two provider-local packages. Unrelated modules declared for existing upstream commands are not reachable from `mactop-psx-telemetry`; the SPDX 2.3 SBOM is generated from the exact clean-checkout closure and bound to the binary.
+
+The canonical packager is the repository-owned `scripts/psx349/create_reproducible_archive.py`, executed with the Python version pinned in `toolchain_lock.json`. GoReleaser is not part of this candidate recipe; the unpinned `.goreleaser-psx349.yaml` path was removed. The archive contains only the unsigned provider binary, root MIT `LICENSE`, and this review.
 
 ## Secret and signing boundary
 
-No credential, token, key, certificate password, notary secret, signing identity, or clone credential is stored in source, configuration, documentation, tests, or scripts. R1 does not tag, sign, notarize, merge, or publish a release. Signed-tag and artifact policy remain fail-closed for R2/R3.
+No credential, token, key, certificate password, signing identity, or clone credential is stored in source, tests, configuration, evidence, SBOM, or attestation. ld64's linker-generated ad-hoc signature is removed and `LC_CODE_SIGNATURE` must be absent. The resulting object is accurately classified `UNSIGNED_STATIC_REVIEW_ARTIFACT`, not sealed and not authorized for execution. A later exact-hash human-owner SSH-signed annotated Git tag and independent R2 verification are mandatory.

@@ -21,7 +21,7 @@ otool -L "$binary" >"$tmp.libs"
 otool -Iv "$binary" >"$tmp.indirect"
 go tool nm "$binary" >"$tmp.go"
 
-pattern='calibrat|kperf|kpep|kpc_|calibThread|bgCalibration|CGDisplayStream|CGPreflightScreenCaptureAccess|CGRequestScreenCaptureAccess|Screen Recording|SMCWrite|SMCSet|/bin/(sh|bash|zsh)|(^|[^[:alnum:]_])ioreg([^[:alnum:]_]|$)|ifconfig|networksetup|rdma_ctl|ibv_devinfo|system_profiler|PrivateFrameworks|internal/app'
+pattern='calibrat|kperf|kpep|kpc_|calibThread|bgCalibration|CGDisplayStream|CGPreflightScreenCaptureAccess|CGRequestScreenCaptureAccess|Screen Recording|SMCWrite|SMCSet|AppleSMC|IOConnectCallStructMethod|#KEY|/bin/(sh|bash|zsh)|(^|[^[:alnum:]_])ioreg([^[:alnum:]_]|$)|ifconfig|networksetup|rdma_ctl|ibv_devinfo|system_profiler|PrivateFrameworks|internal/app'
 if grep -Ei -- "$pattern" "$tmp" "$tmp.strings" "$tmp.libs" "$tmp.indirect"; then
   echo "FAIL: forbidden binary surface found" >&2
   exit 1
@@ -65,4 +65,13 @@ if [ -n "$unexpected_libraries" ]; then
   exit 1
 fi
 
-echo "PASS: forbidden binary surfaces absent"
+if codesign -dvv "$binary" >/dev/null 2>&1; then
+  echo "FAIL: static-review artifact is signed; ad-hoc signing is forbidden" >&2
+  exit 1
+fi
+if otool -l "$binary" | grep -q 'LC_CODE_SIGNATURE'; then
+  echo "FAIL: unsigned artifact retains LC_CODE_SIGNATURE" >&2
+  exit 1
+fi
+
+echo "PASS: forbidden binary surfaces absent; signing=UNSIGNED; LC_CODE_SIGNATURE=ABSENT"

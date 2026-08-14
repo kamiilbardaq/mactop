@@ -1,33 +1,27 @@
-# PSX-354 R1 no-workload-change proof
+# PSX-355 R1.1 no-workload-change and collection-domain proof
 
-This record covers the R1 source and review build only. It does not authorize or record live native telemetry execution.
+This record covers pure/mock and static inspection only. It does not authorize or record live native telemetry execution.
 
-## Construction
+## Narrow allowlisted collection seams
 
-- The only command is `cmd/mactop-psx-telemetry`; it imports `internal/psxtelemetry`, never `internal/app`.
-- The native subscription is narrowed before sampling to CPU/GPU performance-state and CPU/GPU energy channels.
-- No AMC, PMP, DRAM-bandwidth, PMU, calibration, synthetic-load, warm-up, stress, worker, or traffic-generator path is present.
-- Sampling is split into a synchronous begin/read, a Go timer wait, and a synchronous finish/read. Interruption aborts the in-flight window.
-- Missing fields remain JSON `null` and receive a stable entry in `unavailable`; there is no availability-driven workload or API fallback.
-- `pthread_create` in the Mach-O is owned by the Go/cgo runtime. `go tool nm` shows no provider-owned worker and source scanning shows no `pthread_create` call. This is the runtime/control-thread exception frozen in `PSX-349-REMEDIATION-v1`.
+`NativeSession` exposes only these typed operations:
 
-## Enforced scans
+1. begin/finish the combined frequency-activity and CPU/GPU power IOReport window;
+2. read documented thermal state;
+3. read aggregate CPU/GPU/SoC temperature;
+4. read aggregate battery and power-source state;
+5. abort/close lifecycle operations.
 
-`scripts/psx349/static_scan.sh` rejects source matches for calibration, kperf/kpep/kpc, background workloads, filesystem mutation, screen capture/TCC, subprocess/shell, network, write/control native APIs, PMP/AMC/DRAM bandwidth, and `internal/app` imports.
+Each result type can carry only fields in `psx.telemetry.v1`. Raw sensor names/keys, process, memory, disk, network, volume, display, Thunderbolt/RDMA, identifier, and fan data cannot cross the interface. `TestCollectorCallsOnlyAllowlistedNativeDomains` asserts the exact call ledger and proves an adversarial broad `ReadProcesses` method is unreachable. Begin/finish and per-domain failures remain null with stable reasons and never activate a fallback.
 
-`scripts/psx349/binary_scan.sh` combines `go tool nm`, `nm -u`, `strings`, `otool -L`, and `otool -Iv`; it rejects forbidden workload, screen-capture, write/control, subprocess, network, filesystem-mutation, unapproved framework, and private-framework surfaces. It also requires the exact dynamic-library allowlist:
+The aggregate-temperature method deliberately returns `NOT_SUPPORTED`: broad AppleSMC enumeration and its key-count/index commands were removed. System and total power are likewise `NOT_SUPPORTED`; CPU/GPU power remains read-only IOReport delta data. This is allowlist-first collection, not broad-read-then-filter.
 
-- CoreFoundation
-- Foundation
-- IOKit
-- libIOReport
-- libobjc
-- libSystem
+## No workload or control capability
 
-The external linker uses `-Wl,-dead_strip_dylibs`, which removes cgo's otherwise-unused `libresolv` dependency. The final Mach-O has no socket/connect/listen/send/receive/getaddrinfo import.
+- The derivative imports `internal/psxtelemetry`, never `internal/app`.
+- No AMC, PMP, DRAM-bandwidth, PMU, calibration, synthetic-load, warm-up, stress, traffic-generator, application worker, or fallback path exists.
+- Sampling uses a synchronous allowlisted begin, a Go context/timer wait, synchronous allowlisted finish/read calls, then JSON serialization.
+- No SMC connection/write/read-index path, fan control, screen capture/TCC, subprocess, shell, listener, or network client is compiled.
+- Missing data stays `null` with a stable reason; availability cannot widen APIs or create load.
 
-The Go toolchain retains a Darwin `syscall.execve` initialization stub whenever the standard `syscall` package is linked. Static Go symbols show no `syscall.Exec`, `os.StartProcess`, `forkExec`, or `os/exec` caller; dependency scanning separately rejects `os/exec`. The stub is classified as runtime-only in `api_inventory.csv` and remains a review risk for R2/R3 rather than being represented as a provider capability.
-
-## R1 result
-
-The source, dependency, build, symbol, string, and library scans pass. `A-B03`, `A-B01`, `A-B02`, `A-B05`, and `A-B06` are technically closed for the R1 review object. Policy approval is not implied; R2 independent review and R3 Gate A remain mandatory.
+`scripts/psx349/static_scan.sh`, `binary_scan.sh`, `dependency_scan.sh`, the multi-surface inventory, and pure/mock/race tests enforce these claims. Go/cgo runtime `pthread_create` and the retained Darwin `execve` runtime stub have no provider-owned caller and remain explicitly inventoried risks rather than provider features.

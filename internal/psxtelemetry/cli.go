@@ -26,7 +26,11 @@ const (
 	maxIntervalMS = 60000
 )
 
-var Version = "dev"
+var (
+	Version      = "dev"
+	SourceCommit = "UNSET"
+	SourceTree   = "UNSET"
+)
 
 type CLIConfig struct {
 	Count      int
@@ -56,7 +60,7 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer, factory 
 		return ExitUsage
 	}
 	if config.Version {
-		fmt.Fprintf(stdout, "mactop-psx-telemetry %s\n", Version)
+		fmt.Fprintf(stdout, "mactop-psx-telemetry %s source_commit=%s source_tree=%s\n", Version, SourceCommit, SourceTree)
 		return ExitOK
 	}
 

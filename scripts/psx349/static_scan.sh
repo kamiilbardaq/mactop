@@ -37,10 +37,22 @@ fail_matches "network" \
 fail_matches "write/control native" \
   'SMCWrite|SMCSet|SMC_CMD_WRITE|IOConnectCallScalarMethod|CGDisplay|IOHIDEventSystemClient|notify_register|NVMeSMART|CoreWLAN|PMP|AMC Stats|DRAM BW' \
   $source_paths
+fail_matches "broad SMC enumeration/private connection" \
+  'psx_smc_|AppleSMC|IOConnectCallStructMethod|PSX_SMC_READ_INDEX|#KEY|READ_INDEX' \
+  $source_paths
 
 if grep -ERn --exclude='*_test.go' -- 'github.com/metaspartan/mactop/v2/internal/app' $source_paths; then
   echo "FAIL: derivative imports internal/app" >&2
   exit 1
 fi
+
+for required in \
+  BeginFrequencyActivityPower FinishFrequencyActivityPower \
+  ReadThermalState ReadAggregateTemperatures ReadBattery; do
+  if ! grep -F -- "$required" internal/psxtelemetry/collector.go >/dev/null; then
+    echo "FAIL: missing allowlisted metric-domain seam: $required" >&2
+    exit 1
+  fi
+done
 
 echo "PASS: forbidden source surfaces absent"
