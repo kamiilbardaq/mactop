@@ -59,6 +59,8 @@ def create_sbom(
             line.strip()
             for line in deps_path.read_text(encoding="utf-8").splitlines()
             if line.strip()
+            and line.strip()
+            != "github.com/metaspartan/mactop/v2/cmd/mactop-psx-telemetry"
         }
     )
     root_id = "SPDXRef-Package-mactop-psx-telemetry"
@@ -318,8 +320,7 @@ def main() -> int:
                 },
                 "metadata": {
                     "invocationId": f"PSX-355:{args.commit}",
-                    "startedOn": created,
-                    "finishedOn": created,
+                    "sourceDateEpoch": args.epoch,
                 },
                 "byproducts": [
                     {"name": "reproducibility", "content": "two clean checkouts byte-identical"},

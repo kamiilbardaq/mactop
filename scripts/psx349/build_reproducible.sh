@@ -82,10 +82,16 @@ fi
 if otool -l "$output" | grep -q 'LC_CODE_SIGNATURE'; then
   fail "candidate retains LC_CODE_SIGNATURE"
 fi
+for binding in "$version" "$source_commit" "$source_tree"; do
+  if ! strings -a "$output" | grep -Fx -- "$binding" >/dev/null; then
+    fail "binary is missing exact embedded provenance binding: $binding"
+  fi
+done
 
 chmod 0755 "$output"
 echo "PASS: deterministic unsigned build"
 echo "VERSION=$version"
 echo "SOURCE_COMMIT=$source_commit"
 echo "SOURCE_TREE=$source_tree"
+echo "EMBEDDED_PROVENANCE_BINDINGS=VERIFIED"
 shasum -a 256 "$output"
