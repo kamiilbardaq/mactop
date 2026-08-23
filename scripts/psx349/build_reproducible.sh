@@ -42,7 +42,7 @@ esac
 case "$source_date_epoch" in
   *[!0-9]*|'') fail "SOURCE_DATE_EPOCH must be an integer" ;;
 esac
-expected_version="psx355-r1.1+$(printf '%s' "$source_commit" | cut -c1-12)"
+expected_version="psx349-r1.2+$(printf '%s' "$source_commit" | cut -c1-12)"
 [ "$version" = "$expected_version" ] || fail "VERSION must be $expected_version"
 
 cd "$root"
@@ -70,28 +70,40 @@ umask 022
   -ldflags "-buildid= -linkmode=external -extldflags=-Wl,-dead_strip_dylibs,-no_uuid -X github.com/metaspartan/mactop/v2/internal/psxtelemetry.Version=$version -X github.com/metaspartan/mactop/v2/internal/psxtelemetry.SourceCommit=$source_commit -X github.com/metaspartan/mactop/v2/internal/psxtelemetry.SourceTree=$source_tree" \
   -o "$output" ./cmd/mactop-psx-telemetry
 
-# ld64 linker-signs arm64 output ad hoc. The frozen policy forbids that state,
-# so normalize to a genuinely unsigned static-review artifact and prove the
-# load command is absent. This artifact is not authorized for execution.
-if codesign -dvv "$output" 2>&1 | grep -q 'Signature=adhoc'; then
-  codesign --remove-signature "$output"
-fi
-if codesign -dvv "$output" >/dev/null 2>&1; then
-  fail "candidate remained signed after normalization"
-fi
-if otool -l "$output" | grep -q 'LC_CODE_SIGNATURE'; then
-  fail "candidate retains LC_CODE_SIGNATURE"
-fi
-for binding in "$version" "$source_commit" "$source_tree"; do
-  if ! strings -a "$output" | grep -Fx -- "$binding" >/dev/null; then
-    fail "binary is missing exact embedded provenance binding: $binding"
-  fi
-done
-
 chmod 0755 "$output"
-echo "PASS: deterministic unsigned build"
+
+# ld64 linker-signs arm64 output ad hoc. Preserve that deterministic platform
+# launch seal. A genuinely unsigned linker output is the only state eligible
+# for one deterministic local normalization; malformed, invalid, or duplicate
+# signing states stop instead of being rewritten.
+lc_count=$(otool -l "$output" | awk '$1 == "cmd" && $2 == "LC_CODE_SIGNATURE" {count++} END {print count+0}')
+signing_origin=LINKER_GENERATED_AD_HOC
+if [ "$lc_count" -eq 0 ]; then
+  set +e
+  unsigned_display=$(codesign -dvv "$output" 2>&1)
+  unsigned_status=$?
+  set -e
+  if [ "$unsigned_status" -eq 0 ] || ! printf '%s\n' "$unsigned_display" | grep -q 'code object is not signed at all'; then
+    printf '%s\n' "$unsigned_display" >&2
+    fail "zero-signature linker output has an unexpected codesign state"
+  fi
+  codesign --force --sign - --timestamp=none --identifier a.out "$output"
+  signing_origin=DETERMINISTIC_LOCAL_AD_HOC_NORMALIZATION
+elif [ "$lc_count" -ne 1 ]; then
+  fail "linker output must contain zero or one LC_CODE_SIGNATURE, found $lc_count"
+fi
+
+sealed_sha256=$(shasum -a 256 "$output" | awk '{print $1}')
+"$root/scripts/psx349/signing_state.sh" \
+  "$output" "$version" "$source_commit" "$source_tree"
+verified_sha256=$(shasum -a 256 "$output" | awk '{print $1}')
+[ "$sealed_sha256" = "$verified_sha256" ] || fail "binary changed after ad-hoc signing"
+
+echo "PASS: deterministic arm64 ad-hoc launch-sealed build"
 echo "VERSION=$version"
 echo "SOURCE_COMMIT=$source_commit"
 echo "SOURCE_TREE=$source_tree"
 echo "EMBEDDED_PROVENANCE_BINDINGS=VERIFIED"
+echo "SIGNING_ORIGIN=$signing_origin"
+echo "POST_SIGN_BINARY_MUTATION=NONE"
 shasum -a 256 "$output"

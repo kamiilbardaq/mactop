@@ -28,15 +28,23 @@
   },
   "vcs_stamping": {
     "go_buildvcs": false,
-    "version_rule": "psx355-r1.1+<first12(source_commit)>",
+    "version_rule": "psx349-r1.2+<first12(source_commit)>",
     "source_commit_rule": "exact 40-hex candidate commit via -X",
     "source_tree_rule": "exact 40-hex candidate tree via -X",
     "go_build_id": "empty"
   },
   "mach_o_signing": {
-    "ad_hoc_allowed": false,
-    "candidate_state": "UNSIGNED_STATIC_REVIEW_ARTIFACT",
-    "normalization": "remove linker ad-hoc signature and reject LC_CODE_SIGNATURE",
+    "ad_hoc_required": true,
+    "candidate_state": "AD_HOC_LAUNCH_SEALED_REVIEW_ARTIFACT",
+    "normalization": "preserve one valid linker-generated arm64 ad-hoc signature; only an actually unsigned zero-LC_CODE_SIGNATURE output may receive one codesign --force --sign - --timestamp=none --identifier a.out step",
+    "lc_code_signature_count": 1,
+    "codesign_verify": "codesign --verify --strict --verbose=2",
+    "signing_identity": "ABSENT",
+    "provisioning_profile": "ABSENT",
+    "entitlements": "ABSENT",
+    "post_sign_binary_mutation": "FORBIDDEN",
+    "platform_launch_seal": true,
+    "release_sealed": false,
     "execution_authorized": false
   }
 }
