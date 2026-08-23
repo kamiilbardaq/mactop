@@ -1,0 +1,50 @@
+{
+  "schema_version": "psx349.toolchain-lock.v1",
+  "go": {
+    "version_output": "go version go1.25.4 darwin/arm64",
+    "official_archive": "go1.25.4.darwin-arm64.tar.gz",
+    "official_archive_sha256": "c1b04e74251fe1dfbc5382e73d0c6d96f49642d8aebb7ee10a7ecd4cae36ebd2",
+    "executable_sha256": "640890fc06f592fee320b1f3413d94b3324744cc63bcd7efb267a2cc560729b4"
+  },
+  "xcode": {
+    "version": "Xcode 26.6",
+    "build": "17F113",
+    "clang_first_line": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+    "ld_project": "ld-1267"
+  },
+  "macos_sdk": {"version": "26.5", "build": "25F70"},
+  "packager": {
+    "implementation": "scripts/psx349/create_reproducible_archive.py",
+    "python_version": "Python 3.10.20",
+    "archive_format": "ustar+gzip",
+    "gzip_mtime": "SOURCE_DATE_EPOCH",
+    "normalized_owner": "0:0 root:root"
+  },
+  "target": {
+    "goos": "darwin",
+    "goarch": "arm64",
+    "cgo_enabled": "1",
+    "macosx_deployment_target": "12.0"
+  },
+  "vcs_stamping": {
+    "go_buildvcs": false,
+    "version_rule": "psx349-r1.2+<first12(source_commit)>",
+    "source_commit_rule": "exact 40-hex candidate commit via -X",
+    "source_tree_rule": "exact 40-hex candidate tree via -X",
+    "go_build_id": "empty"
+  },
+  "mach_o_signing": {
+    "ad_hoc_required": true,
+    "candidate_state": "AD_HOC_LAUNCH_SEALED_REVIEW_ARTIFACT",
+    "normalization": "preserve one valid linker-generated arm64 ad-hoc signature; only an actually unsigned zero-LC_CODE_SIGNATURE output may receive one codesign --force --sign - --timestamp=none --identifier a.out step",
+    "lc_code_signature_count": 1,
+    "codesign_verify": "codesign --verify --strict --verbose=2",
+    "signing_identity": "ABSENT",
+    "provisioning_profile": "ABSENT",
+    "entitlements": "ABSENT",
+    "post_sign_binary_mutation": "FORBIDDEN",
+    "platform_launch_seal": true,
+    "release_sealed": false,
+    "execution_authorized": false
+  }
+}
