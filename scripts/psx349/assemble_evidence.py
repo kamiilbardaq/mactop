@@ -2,7 +2,7 @@
 # Copyright (c) 2026 SLKASS CITY contributors
 # SPDX-License-Identifier: MIT
 
-"""Assemble the deterministic PSX-355 R1.1 evidence package."""
+"""Assemble the deterministic PSX-389 R1.2 reconciled evidence package."""
 
 from __future__ import annotations
 
@@ -17,10 +17,14 @@ import shutil
 import tarfile
 from pathlib import Path
 
+import reconcile_release_contract as contract
+
+
 OWNER = "multica-agent:b38191be-16db-4623-bce8-33e75ec306c0"
-ISSUE_ID = "783e4bde-43bb-4911-8d90-3ea781f890d7"
-REVIEW_RESULT = "R1_1_REMEDIATED_AWAITING_HUMAN_OWNER_SEAL_AND_FRESH_R2"
-ROLLBACK_PARENT = "c9e1f945013be6ba5706d4c62fe6a81e5d33ddcf"
+ISSUE_ID = contract.ISSUE_ID
+REVIEW_RESULT = contract.REVIEW_RESULT
+ROLLBACK_PARENT = contract.ROLLBACK_ANCESTOR
+CORRECTION_BASE = contract.CORRECTION_BASE
 SENSITIVE_TEXT = re.compile(rb"/Users/|/private/tmp/|/var/folders/|slkass@")
 
 
@@ -38,7 +42,8 @@ def write_json(path: Path, value: object) -> None:
 
 def copy(source: Path, destination: Path) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(source, destination)
+    if source.resolve() != destination.resolve():
+        shutil.copyfile(source, destination)
 
 
 def spdx_id(package: str) -> str:
@@ -119,7 +124,7 @@ def create_sbom(
             "dataLicense": "CC0-1.0",
             "SPDXID": "SPDXRef-DOCUMENT",
             "name": f"mactop-psx-telemetry-{version}",
-            "documentNamespace": f"https://github.com/kamiilbardaq/mactop/spdx/psx355/{commit}",
+            "documentNamespace": f"https://github.com/kamiilbardaq/mactop/spdx/psx389/{commit}",
             "creationInfo": {
                 "created": created,
                 "creators": [f"Tool: scripts/psx349/assemble_evidence.py@{commit}"],
@@ -150,7 +155,7 @@ def tar_directory(source: Path, output: Path, epoch: int) -> None:
         with gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=9, mtime=epoch) as gz:
             with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as archive:
                 for path in sorted(p for p in source.rglob("*") if p.is_file()):
-                    relative = Path("PSX-355_R1_1_EVIDENCE") / path.relative_to(source)
+                    relative = Path(contract.BUNDLE_PREFIX) / path.relative_to(source)
                     data = path.read_bytes()
                     info = tarfile.TarInfo(str(relative))
                     info.size = len(data)
@@ -169,6 +174,8 @@ def main() -> int:
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--archive", type=Path, required=True)
     parser.add_argument("--go-deps", type=Path, required=True)
+    parser.add_argument("--signing-state", type=Path, required=True)
+    parser.add_argument("--codesign-metadata", type=Path, required=True)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--tree", required=True)
     parser.add_argument("--version", required=True)
@@ -185,6 +192,25 @@ def main() -> int:
     artifact_archive = evidence / f"artifacts/mactop-psx-telemetry_{args.version}_darwin_arm64.tar.gz"
     copy(args.binary, artifact_binary)
     copy(args.archive, artifact_archive)
+    copy(args.signing_state, evidence / "signing_state.txt")
+    copy(args.codesign_metadata, evidence / "codesign_metadata.txt")
+
+    source_document = (source / "docs/psx349/LICENSE_SUPPLY_CHAIN_REVIEW.md").read_bytes()
+    try:
+        document_fields = contract.validate_document_bytes(source_document)
+        signing_report = contract.parse_signing_report(
+            (evidence / "signing_state.txt").read_text(encoding="utf-8")
+        )
+        contract.validate_document_against_signing(document_fields, signing_report)
+    except contract.ContractError as error:
+        raise SystemExit(f"release contract rejected before assembly: {error}") from error
+
+    binary_hash = sha256(artifact_binary)
+    archive_hash = sha256(artifact_archive)
+    signature_metadata_hash = sha256(evidence / "codesign_metadata.txt")
+    candidate_cdhash_full = signing_report["CANDIDATE_CDHASH_FULL_SHA256"]
+    if signing_report["BINARY_SHA256"] != binary_hash:
+        raise SystemExit("release contract rejected: signing-state binary digest mismatch")
 
     copies = {
         source / "docs/psx349/NO_WORKLOAD_CHANGE_PROOF.md": evidence / "no_workload_change_proof.md",
@@ -197,8 +223,8 @@ def main() -> int:
         copy(origin, destination)
 
     provider_identity = {
-        "schema_version": "psx349.provider-identity.v2",
-        "issue": "PSX-355",
+        "schema_version": "psx349.provider-identity.v4",
+        "issue": contract.ISSUE,
         "provider": "mactop-psx-telemetry",
         "version": args.version,
         "approved_fork": "https://github.com/kamiilbardaq/mactop.git",
@@ -206,6 +232,7 @@ def main() -> int:
         "source_commit": args.commit,
         "source_tree": args.tree,
         "rollback_parent": ROLLBACK_PARENT,
+        "correction_base": CORRECTION_BASE,
         "metric_domains": [
             "frequency_activity",
             "thermal_state",
@@ -219,25 +246,38 @@ def main() -> int:
         "gate_b_authorized": False,
         "r3_promoted": False,
         "review_result": REVIEW_RESULT,
+        "platform_launch_seal": {
+            "classification": "AD_HOC",
+            "lc_code_signature_count": 1,
+            "codesign_verify_strict": True,
+            "identity": "ABSENT",
+            "certificate_chain": "ABSENT",
+            "provisioning_profile": "ABSENT",
+            "entitlements": "ABSENT",
+            "candidate_cdhash_full_sha256": candidate_cdhash_full,
+            "signature_metadata_sha256": signature_metadata_hash,
+            "provider_execution_authorized": False,
+        },
     }
     write_json(evidence / "provider_identity.json", provider_identity)
 
-    binary_hash = sha256(artifact_binary)
-    archive_hash = sha256(artifact_archive)
     recipe_hash = sha256(source / "scripts/psx349/build_reproducible.sh")
     packager_hash = sha256(source / "scripts/psx349/create_reproducible_archive.py")
+    assembler_hash = sha256(source / "scripts/psx349/assemble_evidence.py")
+    reconciliation_hash = sha256(source / "scripts/psx349/reconcile_release_contract.py")
     toolchain_hash = sha256(source / "docs/psx349/toolchain_lock.json")
     build_manifest = {
-        "schema_version": "psx349.source-build-manifest.v2",
+        "schema_version": "psx349.source-build-manifest.v4",
         "source": {
             "commit": args.commit,
             "tree": args.tree,
             "rollback_parent": ROLLBACK_PARENT,
+            "correction_base": CORRECTION_BASE,
             "commit_timestamp_epoch": args.epoch,
         },
         "version": {
             "value": args.version,
-            "rule": "psx355-r1.1+first12(source_commit)",
+            "rule": "psx349-r1.2+first12(source_commit)",
             "embedded_source_commit": args.commit,
             "embedded_source_tree": args.tree,
         },
@@ -246,6 +286,10 @@ def main() -> int:
             "sha256": recipe_hash,
             "packager_path": "scripts/psx349/create_reproducible_archive.py",
             "packager_sha256": packager_hash,
+            "assembler_path": "scripts/psx349/assemble_evidence.py",
+            "assembler_sha256": assembler_hash,
+            "reconciliation_path": "scripts/psx349/reconcile_release_contract.py",
+            "reconciliation_sha256": reconciliation_hash,
             "toolchain_lock_sha256": toolchain_hash,
             "go_buildvcs": False,
             "go_build_id": "",
@@ -260,18 +304,30 @@ def main() -> int:
             "clean_checkout_b_archive_sha256": archive_hash,
             "binary_byte_identical": True,
             "archive_byte_identical": True,
+            "code_directory_metadata_byte_identical": True,
+            "signature_metadata_sha256": signature_metadata_hash,
+            "candidate_cdhash_full_sha256": candidate_cdhash_full,
         },
         "artifacts": {
             "binary": {"filename": artifact_binary.name, "sha256": binary_hash},
             "archive": {"filename": artifact_archive.name, "sha256": archive_hash},
         },
         "signing": {
-            "policy": "NO_AD_HOC",
-            "mach_o_state": "UNSIGNED",
-            "lc_code_signature": "ABSENT",
-            "artifact_class": "UNSIGNED_STATIC_REVIEW_ARTIFACT",
-            "sealed": False,
-            "execution_authorized": False,
+            "policy": "AD_HOC_LOCAL_EXECUTION_LAUNCH_SEAL_REQUIRED",
+            "mach_o_state": "AD_HOC_VALID",
+            "lc_code_signature_count": 1,
+            "codesign_verify_strict_verbose_2": True,
+            "identity": "ABSENT",
+            "certificate_chain": "ABSENT",
+            "provisioning_profile": "ABSENT",
+            "entitlements": "ABSENT",
+            "candidate_cdhash_full_sha256": candidate_cdhash_full,
+            "signature_metadata_sha256": signature_metadata_hash,
+            "post_sign_binary_mutation": "NONE",
+            "artifact_class": "AD_HOC_LAUNCH_SEALED_REVIEW_ARTIFACT",
+            "platform_launch_sealed": True,
+            "release_sealed": False,
+            "provider_execution_authorized": False,
         },
         "known_warning": {
             "id": "LC_DYSYMTAB_TEMPORARY_RACE_OBJECT",
@@ -289,22 +345,38 @@ def main() -> int:
             {"name": artifact_binary.name, "digest": {"sha256": binary_hash}},
             {"name": artifact_archive.name, "digest": {"sha256": archive_hash}},
             {"name": sbom.name, "digest": {"sha256": sbom_hash}},
+            {
+                "name": "codesign_metadata.txt",
+                "digest": {"sha256": signature_metadata_hash},
+            },
+            {
+                "name": "license_supply_chain_review.md",
+                "digest": {"sha256": sha256(evidence / "license_supply_chain_review.md")},
+            },
         ],
         "predicateType": "https://slsa.dev/provenance/v1",
         "predicate": {
             "buildDefinition": {
-                "buildType": "https://multica.ai/buildtypes/psx349-mactop-static-review/v1",
+                "buildType": "https://multica.ai/buildtypes/psx349-mactop-arm64-adhoc-launch-seal/v3",
                 "externalParameters": {
                     "version": args.version,
                     "sourceCommit": args.commit,
                     "sourceTree": args.tree,
                     "sourceDateEpoch": args.epoch,
                     "goBuildVCS": False,
-                    "machOSigningPolicy": "NO_AD_HOC",
+                    "machOSigningPolicy": "AD_HOC_LOCAL_EXECUTION_LAUNCH_SEAL_REQUIRED",
+                    "lcCodeSignatureCount": 1,
+                    "candidateCDHashFullSha256": candidate_cdhash_full,
+                    "archiveContractRevision": "R1.2",
+                    "archiveContractDocumentSha256": sha256(
+                        evidence / "license_supply_chain_review.md"
+                    ),
                 },
                 "internalParameters": {
                     "recipeSha256": recipe_hash,
                     "packagerSha256": packager_hash,
+                    "assemblerSha256": assembler_hash,
+                    "reconciliationSha256": reconciliation_hash,
                     "toolchainLockSha256": toolchain_hash,
                 },
                 "resolvedDependencies": [
@@ -319,12 +391,27 @@ def main() -> int:
                     "id": f"git+https://github.com/kamiilbardaq/mactop.git#scripts/psx349/verify_reproducible_release.sh@{args.commit}"
                 },
                 "metadata": {
-                    "invocationId": f"PSX-355:{args.commit}",
+                        "invocationId": f"PSX-389:{args.commit}",
                     "sourceDateEpoch": args.epoch,
                 },
                 "byproducts": [
                     {"name": "reproducibility", "content": "two clean checkouts byte-identical"},
-                    {"name": "signing", "content": "unsigned; no LC_CODE_SIGNATURE; not sealed"},
+                    {
+                        "name": "CodeDirectory",
+                        "content": "metadata byte-identical; exactly one LC_CODE_SIGNATURE",
+                    },
+                    {
+                        "name": "signing",
+                        "content": "valid ad-hoc platform launch seal; no identity/certificate/profile/entitlements",
+                    },
+                    {
+                        "name": "archive-contract",
+                        "content": "packaged R1.2 document and manifest/signature graph reconciled fail closed",
+                    },
+                    {
+                        "name": "authorization",
+                        "content": "provider execution, owner seal, Gate B, merge, and distribution remain unauthorized",
+                    },
                 ],
             },
         },
@@ -336,8 +423,12 @@ def main() -> int:
         if SENSITIVE_TEXT.search(path.read_bytes()):
             raise SystemExit(f"sensitive host path/identity in evidence: {path.relative_to(evidence)}")
 
+    manifest_path = evidence / "evidence_manifest.json"
+    manifest_sha_path = evidence / "evidence_manifest.sha256"
     entries = []
     for path in sorted(p for p in evidence.rglob("*") if p.is_file()):
+        if path in {manifest_path, manifest_sha_path}:
+            continue
         relative = str(path.relative_to(evidence))
         classification = (
             "INTERNAL-REVIEW-ARTIFACT"
@@ -357,37 +448,63 @@ def main() -> int:
                 ),
                 "review_result": REVIEW_RESULT,
                 "attachment_or_comment_id": (
-                    f"multica-issue:{ISSUE_ID};final-comment-bundle:PSX-355_R1_1_EVIDENCE.tar.gz"
+                    f"multica-issue:{ISSUE_ID};final-comment-bundle:{contract.BUNDLE_PREFIX}.tar.gz"
                 ),
             }
         )
     manifest = {
-        "schema_version": "psx349.evidence-manifest.v2",
+        "schema_version": "psx349.evidence-manifest.v4",
         "issue_id": ISSUE_ID,
         "source_commit": args.commit,
         "source_tree": args.tree,
+        "rollback_parent": ROLLBACK_PARENT,
+        "correction_base": CORRECTION_BASE,
         "owner": OWNER,
         "classification": "INTERNAL-SANITIZED",
         "sanitization": "no credentials, private keys, usernames, host paths, or live telemetry",
         "review_result": REVIEW_RESULT,
         "entries": entries,
         "manifest_binding": (
-            "evidence_manifest.sha256 binds this manifest; the final PSX-355 comment binds the bundle hash"
+            "evidence_manifest.sha256 binds this manifest; the final PSX-389 comment binds the deterministic bundle hash"
         ),
     }
-    manifest_path = evidence / "evidence_manifest.json"
     write_json(manifest_path, manifest)
-    (evidence / "evidence_manifest.sha256").write_text(
+    manifest_sha_path.write_text(
         f"{sha256(manifest_path)}  evidence_manifest.json\n", encoding="utf-8"
     )
 
     tar_directory(evidence, args.bundle, args.epoch)
+    try:
+        archive_entries, _ = contract.validate_release_archive(
+            args.archive,
+            source_document,
+            document_fields,
+            signing_report,
+        )
+        contract_hashes = contract.validate_evidence(
+            evidence,
+            bundle=args.bundle,
+            release_archive=args.archive,
+            source_document=source_document,
+            document_fields=document_fields,
+            signing_report=signing_report,
+            archive_entries=archive_entries,
+            commit=args.commit,
+            tree=args.tree,
+            version=args.version,
+        )
+    except contract.ContractError as error:
+        raise SystemExit(f"release contract rejected after assembly: {error}") from error
+
     print(f"BINARY_SHA256={binary_hash}")
     print(f"ARCHIVE_SHA256={archive_hash}")
     print(f"SBOM_SHA256={sbom_hash}")
     print(f"ATTESTATION_SHA256={sha256(evidence / 'build_attestation.intoto.json')}")
     print(f"EVIDENCE_MANIFEST_SHA256={sha256(manifest_path)}")
     print(f"EVIDENCE_BUNDLE_SHA256={sha256(args.bundle)}")
+    print(f"ARCHIVE_DOCUMENT_SHA256={contract_hashes['document_sha256']}")
+    print("ARCHIVE_CONTRACT_RECONCILIATION=PASS")
+    print("UNDETERMINED=0")
     return 0
 
 

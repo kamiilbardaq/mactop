@@ -13,6 +13,8 @@ import os
 import tarfile
 from pathlib import Path
 
+from reconcile_release_contract import ContractError, validate_document_bytes
+
 
 def add_bytes(archive: tarfile.TarFile, name: str, data: bytes, mode: int, epoch: int) -> None:
     info = tarfile.TarInfo(name=name)
@@ -41,14 +43,16 @@ def main() -> int:
         parser.error("binary not found")
 
     root = args.source_root.resolve()
+    review = (root / "docs/psx349/LICENSE_SUPPLY_CHAIN_REVIEW.md").read_bytes()
+    try:
+        validate_document_bytes(review)
+    except ContractError as error:
+        parser.error(f"release contract rejected: {error}")
+
     entries = [
         ("mactop-psx-telemetry", args.binary.read_bytes(), 0o755),
         ("LICENSE", (root / "LICENSE").read_bytes(), 0o644),
-        (
-            "LICENSE_SUPPLY_CHAIN_REVIEW.md",
-            (root / "docs/psx349/LICENSE_SUPPLY_CHAIN_REVIEW.md").read_bytes(),
-            0o644,
-        ),
+        ("LICENSE_SUPPLY_CHAIN_REVIEW.md", review, 0o644),
     ]
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("wb") as raw:

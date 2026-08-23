@@ -1,8 +1,8 @@
-# PSX-355 R1.1 test, static, and provenance report
+# PSX-389 R1.2 test, static, archive-contract, and provenance report
 
 ## Scope and disposition
 
-This remediation removes PSX-351's A-B02/A-B04/provenance blockers without executing native telemetry. The technical result is `R1_1_REMEDIATED_AWAITING_HUMAN_OWNER_SEAL_AND_FRESH_R2`; it is not Gate A approval, a release seal, R3 promotion, or runtime authorization.
+This correction retains the prior A-B02/A-B04/provenance remediation, reconciles the packaged R1.2 review document with the valid platform ad-hoc launch seal, and adds fail-closed archive/evidence graph validation without executing native telemetry. The technical result is `R1_2_ARCHIVE_CONTRACT_RECONCILED_AWAITING_INDEPENDENT_REVIEW`; it is not Gate A approval, a human-owner seal, R2/R3 promotion, or runtime authorization.
 
 ## Enforced validation
 
@@ -13,12 +13,14 @@ go test -count=1 ./internal/psxtelemetry ./cmd/mactop-psx-telemetry
 go test -race -count=1 ./internal/psxtelemetry
 go vet ./internal/psxtelemetry ./cmd/mactop-psx-telemetry
 python3 -m unittest scripts/psx349/test_generate_api_inventory.py
+python3 -m unittest scripts/psx349/test_reconcile_release_contract.py
 scripts/psx349/static_scan.sh
 scripts/psx349/dependency_scan.sh
 scripts/psx349/binary_scan.sh <unsigned-binary>
 scripts/psx349/generate_api_inventory.py <binary> <csv> <surfaces-json>
 scripts/psx349/filesystem_write_surface.sh <binary>
-scripts/psx349/signing_state.sh <binary>
+scripts/psx349/signing_state.sh <binary> <version> <commit> <tree>
+scripts/psx349/reconcile_release_contract.py <archive/evidence inputs>
 git diff --check c9e1f945013be6ba5706d4c62fe6a81e5d33ddcf..<candidate>
 ```
 
