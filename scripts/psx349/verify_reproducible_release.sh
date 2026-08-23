@@ -9,12 +9,12 @@ if [ "$#" -ne 3 ]; then
   exit 2
 fi
 
-root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
 commit=$1
 output=$2
 pr_url=$3
 rollback_ancestor=1bee20a79e4bec587a38a220afe551d22ddee6c8
-correction_base=155eae14616599e4baea252ab6b414c5103f7aa7
+correction_base=688d9f193d2f100a58fa110090e903ed6855508d
 go_bin=${PSX349_GO:-$(command -v go || true)}
 python_bin=${PSX349_PYTHON:-$(command -v python3 || true)}
 
@@ -26,6 +26,12 @@ fail() {
 [ -n "$go_bin" ] && [ -x "$go_bin" ] || fail "PSX349_GO/go executable not found"
 [ -n "$python_bin" ] && [ -x "$python_bin" ] || fail "PSX349_PYTHON/python3 executable not found"
 [ "$("$python_bin" --version 2>&1)" = "Python 3.10.20" ] || fail "unapproved Python packager version"
+go_dir=$(CDPATH= cd -- "$(dirname -- "$go_bin")" && pwd -P)
+python_dir=$(CDPATH= cd -- "$(dirname -- "$python_bin")" && pwd -P)
+PATH="$go_dir:$python_dir:/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH
+export TZ=UTC LC_ALL=C LANG=C PYTHONHASHSEED=0
+umask 022
 case "$commit" in *[!0-9a-f]*|'') fail "SOURCE_COMMIT must be lowercase hexadecimal" ;; esac
 [ "${#commit}" -eq 40 ] || fail "SOURCE_COMMIT must be 40 characters"
 case "$pr_url" in https://github.com/kamiilbardaq/mactop/pull/*) : ;; *) fail "unexpected PR URL" ;; esac
@@ -39,12 +45,11 @@ if [ -e "$output" ] && [ -n "$(find "$output" -mindepth 1 -maxdepth 1 -print -qu
   fail "OUTPUT_DIR must not exist or must be empty"
 fi
 mkdir -p "$output"
-output=$(CDPATH= cd -- "$output" && pwd)
+output=$(CDPATH= cd -- "$output" && pwd -P)
 work=$output/.work
 logs=$work/logs
 mkdir -p "$work" "$logs"
 
-export PATH="$(dirname -- "$go_bin"):$PATH"
 tree=$(git show -s --format=%T "$commit")
 epoch=$(git show -s --format=%ct "$commit")
 version="psx349-r1.2+$(printf '%s' "$commit" | cut -c1-12)"
@@ -97,10 +102,13 @@ run_logged vet "$work/checkout-a" env $common_test_env "$go_bin" vet ./internal/
 run_logged adversarial_inventory_tests "$work/checkout-a" "$python_bin" -m unittest scripts/psx349/test_generate_api_inventory.py
 run_logged adversarial_signing_tests "$work/checkout-a" scripts/psx349/test_signing_state.sh
 run_logged adversarial_archive_contract_tests "$work/checkout-a" "$python_bin" -m unittest scripts/psx349/test_reconcile_release_contract.py
+run_logged adversarial_evidence_determinism_tests "$work/checkout-a" "$python_bin" -m unittest scripts/psx349/test_evidence_determinism.py
 run_logged python_syntax "$work/checkout-a" "$python_bin" -m py_compile \
   scripts/psx349/assemble_evidence.py \
   scripts/psx349/create_reproducible_archive.py \
+  scripts/psx349/normalize_evidence.py \
   scripts/psx349/reconcile_release_contract.py \
+  scripts/psx349/test_evidence_determinism.py \
   scripts/psx349/test_reconcile_release_contract.py
 run_logged shell_syntax "$work/checkout-a" sh -n \
   scripts/psx349/build_reproducible.sh \
@@ -115,13 +123,13 @@ run_logged diff_check_correction "$work/checkout-a" git diff --check "$correctio
 
 changed_log=$logs/changed_path_audit.log
 (
-  echo "COMMAND=git diff --name-only $rollback_ancestor..$commit with prior-seven-plus-PSX-389 allowlist"
+  echo "COMMAND=git diff --name-only $rollback_ancestor..$commit with prior-candidates-plus-PSX-391 allowlist"
   echo "WORKDIR=<CLEAN_CHECKOUT_A>"
   result=0
   git -C "$work/checkout-a" diff --name-only "$rollback_ancestor..$commit" | while IFS= read -r path; do
     [ -n "$path" ] || continue
     case "$path" in
-      scripts/psx349/build_reproducible.sh|scripts/psx349/build_static_review.sh|scripts/psx349/signing_state.sh|scripts/psx349/verify_reproducible_release.sh|scripts/psx349/test_signing_state.sh|scripts/psx349/assemble_evidence.py|scripts/psx349/create_reproducible_archive.py|scripts/psx349/filesystem_write_surface.sh|scripts/psx349/reconcile_release_contract.py|scripts/psx349/test_reconcile_release_contract.py|docs/psx349/*|.goreleaser-psx349.yaml)
+      scripts/psx349/build_reproducible.sh|scripts/psx349/build_static_review.sh|scripts/psx349/signing_state.sh|scripts/psx349/verify_reproducible_release.sh|scripts/psx349/test_signing_state.sh|scripts/psx349/assemble_evidence.py|scripts/psx349/create_reproducible_archive.py|scripts/psx349/filesystem_write_surface.sh|scripts/psx349/normalize_evidence.py|scripts/psx349/reconcile_release_contract.py|scripts/psx349/test_evidence_determinism.py|scripts/psx349/test_reconcile_release_contract.py|docs/psx349/*|.goreleaser-psx349.yaml)
         echo "ALLOWED $path"
         ;;
       *)
@@ -143,7 +151,7 @@ changed_log=$logs/changed_path_audit.log
 
 correction_changed_log=$logs/correction_changed_path_audit.log
 (
-  echo "COMMAND=git diff --name-only $correction_base..$commit with PSX-389 correction allowlist"
+  echo "COMMAND=git diff --name-only $correction_base..$commit with PSX-391 correction allowlist"
   echo "WORKDIR=<CLEAN_CHECKOUT_A>"
   result=0
   git -C "$work/checkout-a" diff --name-only "$correction_base..$commit" | while IFS= read -r path; do
@@ -224,9 +232,9 @@ codesign --remove-signature "$work/mactop-b-static-analysis"
 run_logged binary_scan_a "$work/checkout-a" env PATH="$PATH" scripts/psx349/binary_scan.sh "$work/mactop-a-static-analysis"
 run_logged binary_scan_b "$work/checkout-b" env PATH="$PATH" scripts/psx349/binary_scan.sh "$work/mactop-b-static-analysis"
 run_logged api_inventory_a "$work/checkout-a" env PATH="$PATH" \
-  scripts/psx349/generate_api_inventory.py "$work/mactop-a" "$work/api-a.csv" "$work/api-a.json" --source-root "$work/checkout-a"
+  "$python_bin" scripts/psx349/generate_api_inventory.py "$work/mactop-a" "$work/api-a.csv" "$work/api-a.json" --source-root "$work/checkout-a"
 run_logged api_inventory_b "$work/checkout-b" env PATH="$PATH" \
-  scripts/psx349/generate_api_inventory.py "$work/mactop-b" "$work/api-b.csv" "$work/api-b.json" --source-root "$work/checkout-b"
+  "$python_bin" scripts/psx349/generate_api_inventory.py "$work/mactop-b" "$work/api-b.csv" "$work/api-b.json" --source-root "$work/checkout-b"
 cmp "$work/api-a.csv" "$work/api-b.csv" || fail "API CSV differs between clean checkouts"
 cmp "$work/api-a.json" "$work/api-b.json" || fail "API surfaces differ between clean checkouts"
 run_logged filesystem_surface "$work/checkout-a" env PATH="$PATH" PSX349_SCAN_TMPDIR="$work" \
@@ -244,7 +252,8 @@ cmp "$work/go-deps-a.txt" "$work/go-deps-b.txt" || fail "dependency closure diff
 cat \
   "$logs/unit_mock_tests.log" "$logs/race_tests.log" "$logs/vet.log" \
   "$logs/adversarial_inventory_tests.log" "$logs/adversarial_signing_tests.log" \
-  "$logs/adversarial_archive_contract_tests.log" "$logs/python_syntax.log" \
+  "$logs/adversarial_archive_contract_tests.log" "$logs/adversarial_evidence_determinism_tests.log" \
+  "$logs/python_syntax.log" \
   "$logs/shell_syntax.log" "$logs/diff_check_rollback.log" "$logs/diff_check_correction.log" \
   "$logs/changed_path_audit.log" "$logs/correction_changed_path_audit.log" \
   "$logs/reproducibility.log" >"$work/unit-report.raw"
@@ -258,14 +267,11 @@ cat \
 sanitize() {
   input=$1
   destination=$2
-  sed \
-    -e "s|$work|<WORK_ROOT>|g" \
-    -e "s|$root|<SOURCE_ROOT>|g" \
-    -e 's|/private/tmp/[^ )]*|<SYSTEM_TMP>|g' \
-    -e 's|/var/folders/[^ )]*|<SYSTEM_TMP>|g' \
-    -e 's|/Users/[^ :)]*|<HOME_PATH>|g' \
-    -e 's|slkass@[^ >]*|<LOCAL_IDENTITY>|g' \
-    "$input" >"$destination"
+  "$python_bin" "$root/scripts/psx349/normalize_evidence.py" \
+    --input "$input" --output "$destination" \
+    --work-root "$work" --source-root "$root" \
+    --path-alias "$go_bin" '<GO_1_25_4>' \
+    --path-alias "$python_bin" '<PYTHON_3_10_20>'
 }
 
 # Seed both evidence roots with exactly the same sanitized validation records.
@@ -287,7 +293,7 @@ done
 run_logged assemble_evidence_a "$work/checkout-a" env TZ=UTC LC_ALL=C \
   "$python_bin" scripts/psx349/assemble_evidence.py \
   --source-root "$work/checkout-a" --evidence-dir "$work/evidence-a" \
-  --bundle "$work/PSX-389_R1_2_EVIDENCE-a.tar.gz" --binary "$work/mactop-a" \
+  --bundle "$work/PSX-391_R1_2_EVIDENCE-a.tar.gz" --binary "$work/mactop-a" \
   --archive "$work/archive-a.tar.gz" --go-deps "$work/go-deps-a.txt" \
   --signing-state "$work/evidence-a/signing_state.txt" \
   --codesign-metadata "$work/evidence-a/codesign_metadata.txt" \
@@ -295,7 +301,7 @@ run_logged assemble_evidence_a "$work/checkout-a" env TZ=UTC LC_ALL=C \
 run_logged assemble_evidence_b "$work/checkout-b" env TZ=UTC LC_ALL=C \
   "$python_bin" scripts/psx349/assemble_evidence.py \
   --source-root "$work/checkout-b" --evidence-dir "$work/evidence-b" \
-  --bundle "$work/PSX-389_R1_2_EVIDENCE-b.tar.gz" --binary "$work/mactop-b" \
+  --bundle "$work/PSX-391_R1_2_EVIDENCE-b.tar.gz" --binary "$work/mactop-b" \
   --archive "$work/archive-b.tar.gz" --go-deps "$work/go-deps-b.txt" \
   --signing-state "$work/evidence-b/signing_state.txt" \
   --codesign-metadata "$work/evidence-b/codesign_metadata.txt" \
@@ -307,7 +313,7 @@ run_logged reconcile_evidence_a "$work/checkout-a" \
   --archive "$work/archive-a.tar.gz" \
   --signing-state "$work/evidence-a/signing_state.txt" \
   --evidence-dir "$work/evidence-a" \
-  --evidence-bundle "$work/PSX-389_R1_2_EVIDENCE-a.tar.gz" \
+  --evidence-bundle "$work/PSX-391_R1_2_EVIDENCE-a.tar.gz" \
   --commit "$commit" --tree "$tree" --version "$version"
 run_logged reconcile_evidence_b "$work/checkout-b" \
   "$python_bin" scripts/psx349/reconcile_release_contract.py \
@@ -315,7 +321,7 @@ run_logged reconcile_evidence_b "$work/checkout-b" \
   --archive "$work/archive-b.tar.gz" \
   --signing-state "$work/evidence-b/signing_state.txt" \
   --evidence-dir "$work/evidence-b" \
-  --evidence-bundle "$work/PSX-389_R1_2_EVIDENCE-b.tar.gz" \
+  --evidence-bundle "$work/PSX-391_R1_2_EVIDENCE-b.tar.gz" \
   --commit "$commit" --tree "$tree" --version "$version"
 
 evidence_repro_log=$logs/evidence_reproducibility.log
@@ -328,14 +334,14 @@ evidence_repro_log=$logs/evidence_reproducibility.log
     printf '%s_BYTE_IDENTICAL=YES\n' "$(printf '%s' "$path" | tr '[:lower:].' '[:upper:]_')"
     shasum -a 256 "$work/evidence-a/$path" "$work/evidence-b/$path"
   done
-  cmp "$work/PSX-389_R1_2_EVIDENCE-a.tar.gz" "$work/PSX-389_R1_2_EVIDENCE-b.tar.gz"
+  cmp "$work/PSX-391_R1_2_EVIDENCE-a.tar.gz" "$work/PSX-391_R1_2_EVIDENCE-b.tar.gz"
   echo "EVIDENCE_BUNDLE_BYTE_IDENTICAL=YES"
-  shasum -a 256 "$work/PSX-389_R1_2_EVIDENCE-a.tar.gz" "$work/PSX-389_R1_2_EVIDENCE-b.tar.gz"
+  shasum -a 256 "$work/PSX-391_R1_2_EVIDENCE-a.tar.gz" "$work/PSX-391_R1_2_EVIDENCE-b.tar.gz"
   echo "EXIT=0"
 } >"$evidence_repro_log" 2>&1
 
 cp -R "$work/evidence-a" "$output/evidence"
-cp "$work/PSX-389_R1_2_EVIDENCE-a.tar.gz" "$output/PSX-389_R1_2_EVIDENCE.tar.gz"
+cp "$work/PSX-391_R1_2_EVIDENCE-a.tar.gz" "$output/PSX-391_R1_2_EVIDENCE.tar.gz"
 sanitize "$logs/assemble_evidence_a.log" "$output/assembly_result.txt"
 sanitize "$logs/reconcile_evidence_a.log" "$output/archive_contract_reconciliation.txt"
 sanitize "$evidence_repro_log" "$output/evidence_reproducibility.txt"
@@ -348,8 +354,8 @@ printf 'SOURCE_COMMIT=%s\nSOURCE_TREE=%s\nVERSION=%s\nCORRECTION_BASE=%s\nROLLBA
   "$commit" "$tree" "$version" "$correction_base" "$rollback_ancestor"
 cat "$output/assembly_result.txt"
 cat "$output/archive_contract_reconciliation.txt"
-shasum -a 256 "$output/PSX-389_R1_2_EVIDENCE.tar.gz"
-echo "PASS: two-clean-root ad-hoc launch-sealed build and deterministic PSX-389 reconciled evidence package"
+shasum -a 256 "$output/PSX-391_R1_2_EVIDENCE.tar.gz"
+echo "PASS: two-clean-root ad-hoc launch-sealed build and deterministic PSX-391 reconciled evidence package"
 
 # Remove disposable clones, caches, unsigned analysis copies, and raw logs.
 "$python_bin" - "$work" <<'PY'

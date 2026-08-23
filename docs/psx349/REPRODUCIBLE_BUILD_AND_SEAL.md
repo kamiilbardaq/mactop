@@ -1,15 +1,15 @@
-# PSX-389 R1.2 reproducible build, archive reconciliation, and seal contract
+# PSX-391 R1.2 reproducible build, archive reconciliation, and seal contract
 
 ## Canonical technical candidate recipe
 
-The only PSX-389 R1.2 correction-candidate entry point is:
+The only PSX-391 R1.2 correction-candidate entry point is:
 
 ```sh
 PSX349_GO=/approved/go/bin/go \
 PSX349_PYTHON=/approved/python3 \
 scripts/psx349/verify_reproducible_release.sh \
   <40-hex-source-commit> <new-empty-output-directory> \
-  https://github.com/kamiilbardaq/mactop/pull/<PSX-389-PR-number>
+  https://github.com/kamiilbardaq/mactop/pull/<PSX-391-PR-number>
 ```
 
 The script requires the exact Go/Xcode/SDK/clang/Python versions and Go executable hash in `toolchain_lock.json`, disables toolchain and dependency-network drift, creates two standalone clean clones, and binds:
@@ -20,6 +20,7 @@ The script requires the exact Go/Xcode/SDK/clang/Python versions and Go executab
 - normalized tar ownership, modes, order, timestamps, and gzip header;
 - byte-identical signed Mach-O, CodeDirectory metadata, release archive, SPDX SBOM, in-toto/SLSA attestation, evidence manifest, and evidence bundle from two clean roots.
 - byte-identical packaged review-document bytes whose machine-readable R1.2 fields reconcile with the signing report, source/build manifest, SBOM, attestation subjects, evidence manifest, and bundle entries.
+- a canonical execution PATH independent of caller ordering, duplicate entries, or wrapper insertion, plus host-path aliases and known Go/Python test-runner elapsed fields normalized before evidence hashing without changing commands, test counts, semantic PASS/FAIL classes, inputs, or exit statuses.
 
 The build preserves ld64's deterministic arm64 ad-hoc signature. Only a genuinely unsigned linker result with zero `LC_CODE_SIGNATURE` may receive one deterministic `codesign --force --sign - --timestamp=none --identifier a.out` normalization. Any invalid, malformed, duplicate, identity-signed, entitlement-bearing, provisioning-profile-bearing, modified-after-signing, or provenance-mismatched state fails closed.
 
@@ -41,4 +42,4 @@ The new branch and PR must first receive a fresh independent read-only contract 
 4. push that tag without changing the candidate branch;
 5. configure `gpg.ssh.allowedSignersFile` to the controlled file and require successful `git verify-tag --raw <tag>` plus exact tag-object/commit/tree readback.
 
-No signature over an unfrozen object is useful. No agent may invent a key, weaken fingerprint matching, substitute an unverified/lightweight tag, treat the ad-hoc platform seal as an owner/distribution signature, merge, install, execute telemetry, run Gate B, or promote R3. Only after the independent PSX-389 review passes and the later owner seal succeeds may a fresh exact-tag R2 review be started; no prior R2/R3 decision transfers.
+No signature over an unfrozen object is useful. No agent may invent a key, weaken fingerprint matching, substitute an unverified/lightweight tag, treat the ad-hoc platform seal as an owner/distribution signature, merge, install, execute telemetry, run Gate B, or promote R3. Only after the independent PSX-391 review passes and the later owner seal succeeds may a fresh exact-tag R2 review be started; no prior R2/R3 decision transfers.

@@ -2,7 +2,7 @@
 # Copyright (c) 2026 SLKASS CITY contributors
 # SPDX-License-Identifier: MIT
 
-"""Fail-closed reconciliation for the PSX-389 R1.2 archive contract.
+"""Fail-closed reconciliation for the PSX-391 R1.2 archive contract.
 
 This module performs only byte/static inspection. It never executes the provider.
 """
@@ -18,12 +18,12 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 
-ISSUE = "PSX-389"
-ISSUE_ID = "01a02eb2-98b3-7aa2-93c6-97955e139ada"
-BUNDLE_PREFIX = "PSX-389_R1_2_EVIDENCE"
+ISSUE = "PSX-391"
+ISSUE_ID = "01a02edc-8f69-7344-aa9c-0cac825e537a"
+BUNDLE_PREFIX = "PSX-391_R1_2_EVIDENCE"
 ROLLBACK_ANCESTOR = "1bee20a79e4bec587a38a220afe551d22ddee6c8"
-CORRECTION_BASE = "155eae14616599e4baea252ab6b414c5103f7aa7"
-REVIEW_RESULT = "R1_2_ARCHIVE_CONTRACT_RECONCILED_AWAITING_INDEPENDENT_REVIEW"
+CORRECTION_BASE = "688d9f193d2f100a58fa110090e903ed6855508d"
+REVIEW_RESULT = "R1_2_EVIDENCE_DETERMINISM_CORRECTED_AWAITING_INDEPENDENT_REVIEW"
 
 EXPECTED_DOCUMENT_FIELDS = {
     "revision": "R1.2",
@@ -103,7 +103,7 @@ def validate_document_bytes(data: bytes) -> dict[str, str]:
         raise ContractError("packaged review document is not UTF-8") from error
 
     require(
-        text.startswith("# PSX-389 R1.2 license and supply-chain review\n"),
+        text.startswith("# PSX-391 R1.2 license and supply-chain review\n"),
         "packaged review document names a stale revision or issue",
     )
     forbidden = {

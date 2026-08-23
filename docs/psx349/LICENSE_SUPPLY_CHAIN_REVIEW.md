@@ -1,4 +1,4 @@
-# PSX-389 R1.2 license and supply-chain review
+# PSX-391 R1.2 license and supply-chain review
 
 ## Immutable candidate contract
 
@@ -28,7 +28,7 @@ The exact source commit, source tree, version value, binary digest, CodeDirector
 
 - Upstream: `metaspartan/mactop`, baseline tag `v2.1.5`, upstream rollback commit `c9e1f945013be6ba5706d4c62fe6a81e5d33ddcf`.
 - Approved fork: `kamiilbardaq/mactop`.
-- Correction base: `155eae14616599e4baea252ab6b414c5103f7aa7`; rollback ancestor: `1bee20a79e4bec587a38a220afe551d22ddee6c8`.
+- Correction base: `688d9f193d2f100a58fa110090e903ed6855508d`; rollback ancestor: `1bee20a79e4bec587a38a220afe551d22ddee6c8`.
 - Root license: MIT, copyright 2024–2026 Carsen Klock.
 - Adapted IOReport and battery translation units retain Carsen Klock's notice and SPDX MIT identifier. Newly authored Go orchestration, tests, evidence tooling, and public thermal wrapper retain the SLKASS CITY contributor notice and MIT identifier.
 - Removed AppleSMC translation units are neither packaged nor linked.

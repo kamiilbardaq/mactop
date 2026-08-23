@@ -2,7 +2,7 @@
 # Copyright (c) 2026 SLKASS CITY contributors
 # SPDX-License-Identifier: MIT
 
-"""Assemble the deterministic PSX-389 R1.2 reconciled evidence package."""
+"""Assemble the deterministic PSX-391 R1.2 reconciled evidence package."""
 
 from __future__ import annotations
 
@@ -124,7 +124,7 @@ def create_sbom(
             "dataLicense": "CC0-1.0",
             "SPDXID": "SPDXRef-DOCUMENT",
             "name": f"mactop-psx-telemetry-{version}",
-            "documentNamespace": f"https://github.com/kamiilbardaq/mactop/spdx/psx389/{commit}",
+            "documentNamespace": f"https://github.com/kamiilbardaq/mactop/spdx/psx391/{commit}",
             "creationInfo": {
                 "created": created,
                 "creators": [f"Tool: scripts/psx349/assemble_evidence.py@{commit}"],
@@ -264,6 +264,7 @@ def main() -> int:
     recipe_hash = sha256(source / "scripts/psx349/build_reproducible.sh")
     packager_hash = sha256(source / "scripts/psx349/create_reproducible_archive.py")
     assembler_hash = sha256(source / "scripts/psx349/assemble_evidence.py")
+    normalizer_hash = sha256(source / "scripts/psx349/normalize_evidence.py")
     reconciliation_hash = sha256(source / "scripts/psx349/reconcile_release_contract.py")
     toolchain_hash = sha256(source / "docs/psx349/toolchain_lock.json")
     build_manifest = {
@@ -288,6 +289,8 @@ def main() -> int:
             "packager_sha256": packager_hash,
             "assembler_path": "scripts/psx349/assemble_evidence.py",
             "assembler_sha256": assembler_hash,
+            "normalizer_path": "scripts/psx349/normalize_evidence.py",
+            "normalizer_sha256": normalizer_hash,
             "reconciliation_path": "scripts/psx349/reconcile_release_contract.py",
             "reconciliation_sha256": reconciliation_hash,
             "toolchain_lock_sha256": toolchain_hash,
@@ -376,6 +379,7 @@ def main() -> int:
                     "recipeSha256": recipe_hash,
                     "packagerSha256": packager_hash,
                     "assemblerSha256": assembler_hash,
+                    "normalizerSha256": normalizer_hash,
                     "reconciliationSha256": reconciliation_hash,
                     "toolchainLockSha256": toolchain_hash,
                 },
@@ -391,7 +395,7 @@ def main() -> int:
                     "id": f"git+https://github.com/kamiilbardaq/mactop.git#scripts/psx349/verify_reproducible_release.sh@{args.commit}"
                 },
                 "metadata": {
-                        "invocationId": f"PSX-389:{args.commit}",
+                    "invocationId": f"{contract.ISSUE}:{args.commit}",
                     "sourceDateEpoch": args.epoch,
                 },
                 "byproducts": [
@@ -465,7 +469,7 @@ def main() -> int:
         "review_result": REVIEW_RESULT,
         "entries": entries,
         "manifest_binding": (
-            "evidence_manifest.sha256 binds this manifest; the final PSX-389 comment binds the deterministic bundle hash"
+            f"evidence_manifest.sha256 binds this manifest; the final {contract.ISSUE} comment binds the deterministic bundle hash"
         ),
     }
     write_json(manifest_path, manifest)

@@ -131,7 +131,7 @@ class SignatureAndArchiveReconciliationTests(unittest.TestCase):
                     ("LICENSE", b"MIT License\n"),
                     (
                         "LICENSE_SUPPLY_CHAIN_REVIEW.md",
-                        VALID_DOCUMENT.replace(b"PSX-389", b"PSX-355", 1),
+                        VALID_DOCUMENT.replace(b"PSX-391", b"PSX-355", 1),
                     ),
                 ],
             )

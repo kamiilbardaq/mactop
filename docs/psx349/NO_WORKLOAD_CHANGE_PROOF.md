@@ -1,4 +1,4 @@
-# PSX-389 R1.2 retained no-workload-change and collection-domain proof
+# PSX-391 R1.2 retained no-workload-change and collection-domain proof
 
 This record covers pure/mock and static inspection only. It does not authorize or record live native telemetry execution.
 
